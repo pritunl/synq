@@ -22,7 +22,7 @@ the host over gRPC and replayed on the guest.
 ```bash
 sudo dnf -y install git rust cargo rust-std-static systemd-devel libinput-devel
 
-cargo install --git https://github.com/pritunl/synq.git
+cargo install --locked --git https://github.com/pritunl/synq.git
 
 # Install without scroll support
 sudo install -m 0755 "$HOME/.cargo/bin/synq" /usr/bin/synq
@@ -124,7 +124,7 @@ mkdir -p ~/.config/systemd/user/
 tee ~/.config/systemd/user/synq.service << EOF
 [Unit]
 Description=Synq Daemon
-After=graphical-session.target
+PartOf=graphical-session.target
 
 [Service]
 Type=simple
@@ -133,7 +133,7 @@ Restart=on-failure
 RestartSec=3
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 EOF
 
 systemctl --user daemon-reload
