@@ -90,6 +90,8 @@ pub struct InputDevice {
     pub scroll_reverse: bool,
     #[serde(default = "default_scroll_modifier")]
     pub scroll_modifier: f64,
+    #[serde(default = "default_scroll_modifier")]
+    pub scroll_modifier_host: f64,
 }
 
 impl Default for InputDevice {
@@ -99,6 +101,7 @@ impl Default for InputDevice {
             path: None,
             scroll_reverse: default_scroll_reverse(),
             scroll_modifier: default_scroll_modifier(),
+            scroll_modifier_host: default_scroll_modifier(),
         }
     }
 }
@@ -243,6 +246,14 @@ impl Config {
         if self.server.public_key.is_empty() {
             return Err(Error::new(ErrorKind::Parse)
                 .with_msg("config: Public key cannot be empty"));
+        }
+
+        for (i, device) in self.server.scroll_input_devices.iter().enumerate() {
+            if !device.scroll_modifier_host.is_finite() || device.scroll_modifier_host <= 0.0 {
+                return Err(Error::new(ErrorKind::Parse)
+                    .with_msg("config: Scroll modifier host must be greater than zero")
+                    .with_ctx("device_index", i));
+            }
         }
 
         for (i, peer) in self.peers.iter().enumerate() {
