@@ -57,6 +57,11 @@ impl ActiveState {
         self.host_active.load(Ordering::Acquire)
     }
 
+    // True while a peer other than this host is the active scroll target.
+    pub fn is_peer_active(&self) -> bool {
+        !self.is_host_active() && self.active_peer.read().unwrap().is_some()
+    }
+
     pub fn get_active_peer(&self) -> Option<String> {
         self.active_peer.read().unwrap().clone()
     }
