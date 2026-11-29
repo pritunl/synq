@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::{Config, InputDevice};
 use crate::errors::{Error, ErrorKind, error, info};
+use crate::scroll::is_virtual_device;
 use crate::transport::Transport;
 
 use super::scroll::run_scroll_source;
@@ -114,6 +115,12 @@ pub(crate) fn run_scroll_source_monitor(
                         continue;
                     }
 
+                    // Clones made by the scroll interceptor carry the name of
+                    // the device they replace
+                    if is_virtual_device(device.sysname()) {
+                        continue;
+                    }
+
                     if let Some(config) = matches_config(name, &path) {
                         if active_receivers.contains_key(&path) {
                             continue;
@@ -128,6 +135,7 @@ pub(crate) fn run_scroll_source_monitor(
                             let transport = transport.clone();
                             let scroll_reverse = config.scroll_reverse;
                             let scroll_modifier = config.scroll_modifier;
+                            let scroll_modifier_host = config.scroll_modifier_host;
                             let cancel = cancel.clone();
 
                             move || {
@@ -136,6 +144,7 @@ pub(crate) fn run_scroll_source_monitor(
                                     transport,
                                     scroll_reverse,
                                     scroll_modifier,
+                                    scroll_modifier_host,
                                     cancel,
                                 );
                             }
