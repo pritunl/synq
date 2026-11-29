@@ -66,6 +66,7 @@ server:
     - name: QEMU Virtio Tablet
       scroll_reverse: true
       scroll_modifier: 1.0
+      scroll_modifier_host: 1.0
 peers:
   - address: laptop.example.com:8548
     public_key: <base64 peer public key>
@@ -96,7 +97,16 @@ peers:
 | `name` | Match device by name from `synq list-devices` |
 | `path` | Match device by path such as `/dev/input/event5` |
 | `scroll_reverse` | Reverse the scroll direction, default `true` |
-| `scroll_modifier` | Multiplier applied to scroll speed, default `1.0` |
+| `scroll_modifier` | Multiplier applied to scroll speed sent to peers, default `1.0` |
+| `scroll_modifier_host` | Multiplier applied to scroll speed on the source host itself, default `1.0` |
+
+The scroll options are applied on the scroll source. With `scroll_modifier_host`
+at `1.0` the host scrolls directly from the device. With any other value Synq
+grabs the device and gives the host a virtual copy with the same name, where
+wheel scrolling and touchpad two finger scrolling are scaled. Touchpad pointer
+motion, gestures and kinetic scrolling are passed through unchanged. The host
+is only scaled while no peer is the active scroll destination, scrolling inside
+a guest is always controlled by `scroll_modifier`.
 
 ### Peer options
 
