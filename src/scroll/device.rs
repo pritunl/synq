@@ -12,6 +12,7 @@ use libc::{O_ACCMODE, O_RDONLY, O_RDWR, O_WRONLY};
 
 use crate::config::{Config, InputDevice};
 use crate::errors::{Error, ErrorKind, Result};
+use super::constants::VIRTUAL_PHYS_PREFIX;
 
 struct Interface;
 
@@ -131,6 +132,15 @@ pub fn list_devices() -> Result<Vec<Device>> {
     }
 
     Ok(devices)
+}
+
+// Checks if an event device, such as event5, is a clone created by the
+// scroll interceptor.
+pub fn is_virtual_device(sysname: &str) -> bool {
+    let phys_path = Path::new("/sys/class/input").join(sysname).join("device/phys");
+
+    std::fs::read(phys_path)
+        .is_ok_and(|phys| phys.starts_with(VIRTUAL_PHYS_PREFIX))
 }
 
 pub struct ResolvedDevice {
