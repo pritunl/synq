@@ -3,17 +3,70 @@ use tokio_util::sync::CancellationToken;
 use crate::errors::{error, info, trace};
 use crate::errors::{Error, ErrorKind, Result};
 use crate::config::Config;
-use crate::scroll::{ScrollReceiver, ScrollBlocker, ScrollSender, ScrollSource, SharedUinput, resolve_devices};
+use crate::scroll::{
+    ScrollReceiver, ScrollBlocker, ScrollSender, ScrollSource, ScrollInterceptor,
+    SharedUinput, resolve_devices,
+};
 use crate::transport::{Transport, ScrollInjectRx, ActiveState};
 use crate::synq::{ScrollEvent, ScrollSource as ProtoScrollSource};
+
+fn send_scroll_event(
+    transport: &Transport,
+    source: ScrollSource,
+    delta_x: f64,
+    delta_y: f64,
+    scroll_reverse: bool,
+    scroll_modifier: f64,
+) {
+    let (delta_x, delta_y) = if scroll_reverse {
+        (-delta_x * scroll_modifier, -delta_y * scroll_modifier)
+    } else {
+        (delta_x * scroll_modifier, delta_y * scroll_modifier)
+    };
+
+    trace!(
+        source = ?source,
+        delta_x = delta_x,
+        delta_y = delta_y,
+        "Scroll event",
+    );
+
+    let proto_source = match source {
+        ScrollSource::Wheel => ProtoScrollSource::Wheel,
+        ScrollSource::Finger => ProtoScrollSource::Finger,
+        ScrollSource::Continuous => ProtoScrollSource::Continuous,
+    };
+
+    let scroll_event = ScrollEvent {
+        source: proto_source.into(),
+        delta_x,
+        delta_y,
+    };
+
+    let _ = transport.send_scroll(scroll_event);
+}
 
 pub(crate) fn run_scroll_source(
     device_path: String,
     transport: Transport,
     scroll_reverse: bool,
     scroll_modifier: f64,
+    scroll_modifier_host: f64,
     cancel: CancellationToken,
 ) {
+    // The host scrolls straight from the device unless its speed is changed,
+    // only then does the device have to be taken over
+    if scroll_modifier_host != 1.0 && run_scroll_intercept(
+        &device_path,
+        &transport,
+        scroll_reverse,
+        scroll_modifier,
+        scroll_modifier_host,
+        &cancel,
+    ) {
+        return;
+    }
+
     let mut receiver = match ScrollReceiver::new(&device_path) {
         Ok(r) => r,
         Err(e) => {
@@ -29,32 +82,14 @@ pub(crate) fn run_scroll_source(
     while !cancel.is_cancelled() {
         match receiver.read_event() {
             Ok(Some(event)) => {
-                let (delta_x, delta_y) = if scroll_reverse {
-                    (-event.delta_x * scroll_modifier, -event.delta_y * scroll_modifier)
-                } else {
-                    (event.delta_x * scroll_modifier, event.delta_y * scroll_modifier)
-                };
-
-                trace!(
-                    source = ?event.source,
-                    delta_x = delta_x,
-                    delta_y = delta_y,
-                    "Scroll event",
+                send_scroll_event(
+                    &transport,
+                    event.source,
+                    event.delta_x,
+                    event.delta_y,
+                    scroll_reverse,
+                    scroll_modifier,
                 );
-
-                let proto_source = match event.source {
-                    ScrollSource::Wheel => ProtoScrollSource::Wheel,
-                    ScrollSource::Finger => ProtoScrollSource::Finger,
-                    ScrollSource::Continuous => ProtoScrollSource::Continuous,
-                };
-
-                let scroll_event = ScrollEvent {
-                    source: proto_source.into(),
-                    delta_x,
-                    delta_y,
-                };
-
-                let _ = transport.send_scroll(scroll_event);
             }
             Ok(None) => {}
             Err(e) => {
@@ -66,6 +101,58 @@ pub(crate) fn run_scroll_source(
             }
         }
     }
+}
+
+// Runs the scroll source with the device taken over so host scrolling is
+// scaled. Returns false if the device could not be taken over and the plain
+// receiver should be used instead.
+fn run_scroll_intercept(
+    device_path: &str,
+    transport: &Transport,
+    scroll_reverse: bool,
+    scroll_modifier: f64,
+    scroll_modifier_host: f64,
+    cancel: &CancellationToken,
+) -> bool {
+    let mut interceptor = match ScrollInterceptor::new(
+        device_path,
+        scroll_modifier_host,
+        transport.active_state().clone(),
+        cancel,
+    ) {
+        Ok(i) => i,
+        Err(e) => {
+            if e.is_kind(ErrorKind::Cancelled) {
+                return true;
+            }
+            let e = Error::wrap(e, ErrorKind::Exec)
+                .with_msg("daemon: Failed to create scroll interceptor")
+                .with_ctx("device", device_path);
+            error(&e);
+            return false;
+        }
+    };
+    info!("Started scroll interceptor on {}", device_path);
+
+    let result = interceptor.run(cancel, |event| {
+        send_scroll_event(
+            transport,
+            event.source,
+            event.delta_x,
+            event.delta_y,
+            scroll_reverse,
+            scroll_modifier,
+        );
+    });
+
+    if let Err(e) = result {
+        let e = Error::wrap(e, ErrorKind::Exec)
+            .with_msg("daemon: Scroll interceptor error")
+            .with_ctx("device", device_path);
+        error(&e);
+    }
+
+    true
 }
 
 pub(crate) fn run_scroll_inject(
