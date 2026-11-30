@@ -35,6 +35,15 @@ The binary is installed setuid root to allow scroll sharing, which requires
 access to `/dev/input` and `/dev/uinput`. If only clipboard sharing is needed
 the binary can be installed without setuid.
 
+## Wayland clipboard support
+
+On labwc, KDE and other desktops with a data-control protocol, Synq uses the
+compositor's `ext_data_control_manager_v1` protocol, or the older
+`zwlr_data_control_manager_v1`, for background clipboard notifications.
+Synq reads and owns native Wayland text selections through `wl-clipboard-rs`,
+so clipboard sharing works while native Wayland windows have keyboard focus.
+The clipboard owner remains alive until another copy replaces its selection.
+
 ## Configure
 
 Run the interactive configuration on each host:
